@@ -1,6 +1,6 @@
 # asset-eligibility-evaluator
 
-This repo contains my solution to the Asset Eligibility case study (the assignment is in `requirements.pdf`, in the root of the repo). It's a small Java API to define eligibility filters, combine them and check whether an asset matches. Plain Java 21, no runtime dependencies.
+This repo contains my solution to the Asset Eligibility case study. It's a small Java API to define eligibility filters, combine them and check whether an asset matches. Plain Java 21, no runtime dependencies.
 
 ## Quick start
 
