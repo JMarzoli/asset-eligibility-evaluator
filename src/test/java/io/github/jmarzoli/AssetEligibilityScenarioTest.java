@@ -5,12 +5,13 @@ import io.github.jmarzoli.comparison.GreaterThanOrEqualTo;
 import io.github.jmarzoli.comparison.LessThanOrEqualTo;
 import io.github.jmarzoli.comparison.VersionAtLeast;
 import io.github.jmarzoli.filter.And;
+import io.github.jmarzoli.filter.Comparison;
 import io.github.jmarzoli.filter.Filter;
 import io.github.jmarzoli.filter.Not;
 import io.github.jmarzoli.filter.Or;
-import io.github.jmarzoli.filter.PropertyComparison;
 import io.github.jmarzoli.filter.PropertyExists;
-import io.github.jmarzoli.filter.PropertyToPropertyComparison;
+import io.github.jmarzoli.operand.Property;
+import io.github.jmarzoli.operand.Value;
 import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
@@ -27,9 +28,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class AssetEligibilityScenarioTest {
 
     private final Filter eligibility = new And(
-            new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-A"),
-            new PropertyComparison("isOnline", new EqualTo(), "true"),
-            new PropertyComparison("batteryLevel", new GreaterThanOrEqualTo(), "20"));
+            new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-A")),
+            new Comparison(new Property("isOnline"), new EqualTo(), new Value("true")),
+            new Comparison(new Property("batteryLevel"), new GreaterThanOrEqualTo(), new Value("20")));
 
     private static Map<String, String> sensor() {
         Map<String, String> sensor = new HashMap<>();
@@ -103,10 +104,11 @@ class AssetEligibilityScenarioTest {
     void evaluatesNestedCriteria() {
         // in Plant-A, or anywhere else with recent firmware as long as it isn't overheating
         Filter criteria = new Or(
-                new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-A"),
+                new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-A")),
                 new And(
-                        new PropertyComparison("firmwareVersion", new VersionAtLeast(), "2.4.1"),
-                        new Not(new PropertyComparison("currentTemperature", new GreaterThanOrEqualTo(), "80"))));
+                        new Comparison(new Property("firmwareVersion"), new VersionAtLeast(), new Value("2.4.1")),
+                        new Not(new Comparison(
+                                new Property("currentTemperature"), new GreaterThanOrEqualTo(), new Value("80")))));
 
         assertTrue(criteria.matches(Map.of("zone", "Lombardy-Plant-A")));
         assertTrue(criteria.matches(Map.of(
@@ -122,8 +124,8 @@ class AssetEligibilityScenarioTest {
 
     @Test
     void currentTemperatureMustNotExceedTheMaximumAllowed() {
-        Filter withinLimit = new PropertyToPropertyComparison(
-                "currentTemperature", new LessThanOrEqualTo(), "maxAllowedTemperature");
+        Filter withinLimit = new Comparison(
+                new Property("currentTemperature"), new LessThanOrEqualTo(), new Property("maxAllowedTemperature"));
 
         assertTrue(withinLimit.matches(Map.of("currentTemperature", "70", "maxAllowedTemperature", "75")));
         assertTrue(withinLimit.matches(Map.of("currentTemperature", "75", "maxAllowedTemperature", "75")));
@@ -134,8 +136,8 @@ class AssetEligibilityScenarioTest {
     @Test
     void firmwareMustBeAtLeastTheMinimumRequiredByTheAsset() {
         // the same operators work between two properties, here with versions
-        Filter upToDate = new PropertyToPropertyComparison(
-                "firmwareVersion", new VersionAtLeast(), "minFirmwareVersion");
+        Filter upToDate = new Comparison(
+                new Property("firmwareVersion"), new VersionAtLeast(), new Property("minFirmwareVersion"));
 
         assertTrue(upToDate.matches(Map.of("firmwareVersion", "2.10.0", "minFirmwareVersion", "2.4.1")));
         assertFalse(upToDate.matches(Map.of("firmwareVersion", "2.3.9", "minFirmwareVersion", "2.4.1")));
@@ -144,7 +146,8 @@ class AssetEligibilityScenarioTest {
     @Test
     void negatingAConditionOnAMissingPropertyMatches() {
         // documented consequence of "a missing property doesn't match"
-        Filter notInPlantB = new Not(new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-B"));
+        Filter notInPlantB = new Not(
+                new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-B")));
 
         assertTrue(notInPlantB.matches(Map.of("isOnline", "true")));
     }
@@ -154,7 +157,7 @@ class AssetEligibilityScenarioTest {
         // the explicit way around the previous case: "has a zone, and it isn't Plant-B"
         Filter hasAZoneOtherThanPlantB = new And(
                 new PropertyExists("zone"),
-                new Not(new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-B")));
+                new Not(new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-B"))));
 
         assertFalse(hasAZoneOtherThanPlantB.matches(Map.of("isOnline", "true")));
         assertTrue(hasAZoneOtherThanPlantB.matches(Map.of("zone", "Lombardy-Plant-A")));

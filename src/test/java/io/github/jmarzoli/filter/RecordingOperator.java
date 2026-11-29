@@ -4,7 +4,7 @@ import io.github.jmarzoli.comparison.ComparisonOperator;
 
 /**
  * A comparison operator with a fixed result that records what it was asked to compare,
- * used to test the comparison filters in isolation.
+ * used to test the {@link Comparison} filter in isolation.
  */
 final class RecordingOperator implements ComparisonOperator {
 

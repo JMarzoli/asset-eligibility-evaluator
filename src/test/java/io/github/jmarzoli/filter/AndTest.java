@@ -1,6 +1,8 @@
 package io.github.jmarzoli.filter;
 
 import io.github.jmarzoli.comparison.EqualTo;
+import io.github.jmarzoli.operand.Property;
+import io.github.jmarzoli.operand.Value;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -50,9 +52,9 @@ class AndTest {
 
     @Test
     void acceptsAListOfAnyFilterType() {
-        List<PropertyComparison> comparisons = List.of(
-                new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-A"),
-                new PropertyComparison("isOnline", new EqualTo(), "true"));
+        List<Comparison> comparisons = List.of(
+                new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-A")),
+                new Comparison(new Property("isOnline"), new EqualTo(), new Value("true")));
 
         Filter filter = new And(comparisons);
 

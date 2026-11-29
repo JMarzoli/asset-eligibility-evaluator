@@ -24,9 +24,9 @@ sensor.put("batteryLevel", "85");
 sensor.put("firmwareVersion", "2.4.1");
 
 Filter eligibility = new And(
-        new PropertyComparison("zone", new EqualTo(), "Lombardy-Plant-A"),
-        new PropertyComparison("isOnline", new EqualTo(), "true"),
-        new PropertyComparison("batteryLevel", new GreaterThanOrEqualTo(), "20"));
+        new Comparison(new Property("zone"), new EqualTo(), new Value("Lombardy-Plant-A")),
+        new Comparison(new Property("isOnline"), new EqualTo(), new Value("true")),
+        new Comparison(new Property("batteryLevel"), new GreaterThanOrEqualTo(), new Value("20")));
 
 eligibility.matches(sensor);       // true
 sensor.put("batteryLevel", "10");
@@ -47,7 +47,7 @@ Reading the requirements, four concepts look like obvious candidates for classes
 - **filter**: a condition an asset is tested against. It answers "does this asset match?"
 - **comparison operator**: compares two values. It answers "how do these two values compare?"
 
-But the assignment says an asset has to be a `Map<String, String>`, so the asset is the map and a property is one of its entries: no class needed for them. What's left are filters and comparison operators, and that's how the code is split, in the `filter` and `comparison` packages.
+But the assignment says an asset has to be a `Map<String, String>`, so the asset is the map and a property is one of its entries: no class needed for them. What's left are filters and comparison operators, plus the operands a comparison works on: a property of the asset (`Property` is just a reference by name, the value stays in the map) or a fixed value. That's how the code is split, in the `filter`, `comparison` and `operand` packages.
 
 AND, OR and NOT are filters as well, not comparison operators: they combine other filters instead of comparing values.
 
@@ -55,7 +55,7 @@ AND, OR and NOT are filters as well, not comparison operators: they combine othe
 
 Every filter implements `Filter`, which has a single method, `boolean matches(Map<String, String> asset)`. There are two kinds:
 
-- **leaf filters**: `PropertyComparison(property, operator, value)` reads a property from the asset and hands it to a comparison operator, together with the fixed value. `PropertyToPropertyComparison(leftProperty, operator, rightProperty)` does the same with two properties of the asset (e.g. `currentTemperature <= maxAllowedTemperature`) and works with any operator. `PropertyExists(property)` checks that the asset has the property. `AlwaysMatch` and `NeverMatch` match every asset or none: they're the explicit way to say "no requirements" or "nothing is eligible", and that's also why an empty `And`/`Or` is rejected instead of silently meaning one of the two
+- **leaf filters**: `Comparison(left, operator, right)` compares two operands with a comparison operator. Each side is an `Operand`, either `Property("batteryLevel")` or `Value("20")`, so the same filter covers a property against a fixed value and two properties of the asset (e.g. `currentTemperature <= maxAllowedTemperature`). `PropertyExists(property)` checks that the asset has the property. `AlwaysMatch` and `NeverMatch` match every asset or none: they're the explicit way to say "no requirements" or "nothing is eligible", and that's also why an empty `And`/`Or` is rejected instead of silently meaning one of the two
 - **composite filters**: `And`, `Or` and `Not` combine other filters. `And` and `Or` take any number of filters, so you don't need to nest them just to put three conditions together
 
 Since the composites are filters too, you can nest them as deep as you want (it's the Composite pattern). `toString()` prints the whole expression, which is how I covered the "meaningful string representation" requirement:
@@ -65,6 +65,13 @@ Since the composites are filters too, you can nest them as deep as you want (it'
 ```
 
 Filters are immutable, and `And`/`Or` evaluate their filters in order and stop as soon as the result is decided.
+
+I pulled the operands out of the comparison filter on purpose. With one filter class per kind of comparison (property vs value, property vs property, ...) every new source of values would mean another almost identical filter, and the classes would multiply with the combinations. With operands, a new source is one small class that works with every operator: "current temperature at least 5 degrees below the max" would only need a `Minus` operand (not in the code, it's just to show the idea):
+
+```java
+new Comparison(new Property("currentTemperature"), new LessThanOrEqualTo(),
+        new Minus(new Property("maxAllowedTemperature"), new Value("5")))
+```
 
 ### Operators implemented, and why
 
@@ -78,7 +85,7 @@ My rule is: if a condition can't be checked, it doesn't match.
 
 | Case | Behaviour |
 |---|---|
-| Property missing from the asset, or mapped to `null` | treated as missing: no match, for comparisons (on either side, when comparing two properties) and for `PropertyExists` |
+| Property missing from the asset, or mapped to `null` | treated as missing: no match, for comparisons (on either side) and for `PropertyExists` |
 | Not a valid number for a numeric operator (`"abc"`, `" 85"`, `"85%"`) | no match |
 | Not a valid version for `VersionAtLeast` (`"2.4.1-beta"`) | no match |
 | Property names | case-sensitive: `Zone` and `zone` are different properties |
@@ -109,14 +116,14 @@ public final class GreaterThan extends NumericComparisonOperator {
 }
 ```
 
-Nothing else changes: both comparison filters and the logical filters work with it as they are. A new kind of filter works the same way: one new class implementing `Filter`.
+Nothing else changes: `Comparison` and the logical filters work with it as they are. Same for a new kind of operand (like the `Minus` above) or a new kind of filter: one new class implementing `Operand` or `Filter`.
 
 ## Testing
 
-`mvn test` runs everything (JUnit 6). There are 103 tests, 168 cases counting the inputs of the parameterized ones.
+`mvn test` runs everything (JUnit 6). There are 107 tests, 172 cases counting the inputs of the parameterized ones.
 
 - One test class per production class, in the same packages. The operators use parameterized tests, so each one is basically a table of inputs and expected results.
-- The logical filters are tested in isolation with stub filters: one that always matches, one that never does, and one that fails the test if it gets evaluated, which is how I check short-circuiting. The two comparison filters use a fake operator that records what it receives, to check the argument order and that the operator isn't even called when a property is missing.
+- The logical filters are tested in isolation with stub filters: one that always matches, one that never does, and one that fails the test if it gets evaluated, which is how I check short-circuiting. `Comparison` uses a fake operator that records what it receives, to check the order of the two sides and that the operator isn't even called when a side has no value.
 - The number parsing rules are tested once, in `NumericComparisonOperatorTest` through a test-only subclass, so the `>=` and `<=` tests only cover their own comparison.
 - `AssetEligibilityScenarioTest` uses real filters on real maps: the example from the assignment (battery 85, 10 and exactly 20), a nested filter, two-property comparisons (temperature against its maximum, firmware against a minimum version), and the `NOT` on a missing property next to how `PropertyExists` avoids it.
 - Every row of the table in "Missing properties and invalid values" has at least one test.
@@ -125,6 +132,6 @@ Nothing else changes: both comparison filters and the logical filters work with 
 
 - **true/false instead of three-valued logic.** Simple to reason about, but it's why `NOT` matches assets that are missing the property. An "unknown" result would fix that, at the cost of more complexity in every filter. For now, combining the condition with `PropertyExists` is the explicit way around it.
 - **Operators work on raw strings.** Each operator decides how to read the values, which is what made `VersionAtLeast` possible without touching anything else. The price is that values get parsed on every evaluation.
-- **Two comparison filters instead of one.** `PropertyComparison` and `PropertyToPropertyComparison` are almost the same class, only the right side changes. If a third kind of operand showed up (a computed value like `maxAllowedTemperature - 5`, or a property with a default), I'd pull out an `Operand` abstraction (`Property`, `Value`, ...) and merge them into a single comparison filter. With just two kinds it felt like more abstraction than the problem needs.
+- **Operands as their own abstraction.** One `Comparison` filter covers property vs value, property vs property and even value vs property, and a new kind of operand (a computed value, a property with a default, ...) works with every operator without new filters. The price is three more types and noisier construction (`new Comparison(new Property(...), ..., new Value(...))`), and nothing stops you from comparing two fixed values, which is pointless but harmless.
 - **Invalid fixed values aren't caught early.** `batteryLevel >= "twenty"` builds fine and just never matches. Validating the value when the filter is created would be the next step.
-- **Building filters with `new` is a bit verbose.** A few static factory methods (`and(...)`, `not(...)`, ...) would make it read better.
+- **Building filters with `new` is a bit verbose.** A few static factory methods (`and(...)`, `property("batteryLevel")`, `value("20")`, ...) would make it read better, especially with the operands.
